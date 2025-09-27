@@ -1,0 +1,5 @@
+# Rust fbthrift implementation build file
+# Week 2 target - fbthrift with Tokio async runtime
+
+# Placeholder for Rust fbthrift server build target
+# Will be implemented in Week 2

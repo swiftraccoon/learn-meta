@@ -1,0 +1,6 @@
+# Thrift IDL build file
+# Defines the radio service interface for fbthrift implementations
+
+# Placeholder for Thrift compilation targets
+# Will be implemented when we generate bindings for C++, Python, Rust
+# Week 2 target

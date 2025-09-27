@@ -1,5 +1,4 @@
--- PostgreSQL schema for SDRTrunk Radio API
--- Complete schema with ALL RdioScanner/SDRTrunk fields
+-- PostgreSQL schema for SDRTrunk RdioScanner API
 
 -- Drop existing tables if they exist
 DROP TABLE IF EXISTS radio_calls CASCADE;
