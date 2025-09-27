@@ -5,9 +5,15 @@ cxx_binary(
     srcs = [
         "src/main.cpp",
         "src/HttpServer.cpp",
+        "src/DatabaseConnection.cpp",
+        "src/MultipartParser.cpp",
+        "src/BackendRouter.cpp",
     ],
     headers = {
         "HttpServer.h": "src/HttpServer.h",
+        "DatabaseConnection.h": "src/DatabaseConnection.h",
+        "MultipartParser.h": "src/MultipartParser.h",
+        "BackendRouter.h": "src/BackendRouter.h",
     },
     compiler_flags = [
         "-std=c++20",  # TODO: Upgrade to C++23 once Proxygen/QUIC fix Expected namespace conflicts
@@ -20,6 +26,7 @@ cxx_binary(
         "//third-party:gflags",
         "//third-party:proxygen",
         "//third-party:folly",
+        "//third-party:libpqxx",
     ],
     visibility = ["PUBLIC"],
 )

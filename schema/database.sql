@@ -130,11 +130,13 @@ CREATE TABLE upload_stats (
     total_uploads BIGINT DEFAULT 0,
     last_upload_time TIMESTAMPTZ,
     first_seen TIMESTAMPTZ DEFAULT NOW(),
+    last_updated TIMESTAMPTZ DEFAULT NOW(),
     blocked BOOLEAN DEFAULT FALSE,
     block_reason TEXT
 );
 
 -- Function to update updated_at timestamp
+-- Only updates when directly updating the specific table
 CREATE OR REPLACE FUNCTION update_updated_at_column()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -144,33 +146,27 @@ END;
 $$ language 'plpgsql';
 
 -- Triggers for updated_at
+-- Only create triggers for tables that are directly updated and not part of the statistics cascade
 CREATE TRIGGER update_radio_calls_updated_at BEFORE UPDATE
     ON radio_calls FOR EACH ROW EXECUTE PROCEDURE
-    update_updated_at_column();
-
-CREATE TRIGGER update_system_stats_updated_at BEFORE UPDATE
-    ON system_stats FOR EACH ROW EXECUTE PROCEDURE
-    update_updated_at_column();
-
-CREATE TRIGGER update_talkgroup_stats_updated_at BEFORE UPDATE
-    ON talkgroup_stats FOR EACH ROW EXECUTE PROCEDURE
-    update_updated_at_column();
-
-CREATE TRIGGER update_source_stats_updated_at BEFORE UPDATE
-    ON source_stats FOR EACH ROW EXECUTE PROCEDURE
     update_updated_at_column();
 
 CREATE TRIGGER update_api_keys_updated_at BEFORE UPDATE
     ON api_keys FOR EACH ROW EXECUTE PROCEDURE
     update_updated_at_column();
 
+-- Note: Statistics tables (system_stats, talkgroup_stats, source_stats, upload_stats)
+-- have their last_updated field set directly by the update_call_statistics() function
+-- to avoid trigger recursion issues
+
 -- Function to update statistics after insert
+-- Directly sets last_updated to avoid trigger recursion issues
 CREATE OR REPLACE FUNCTION update_call_statistics()
 RETURNS TRIGGER AS $$
 BEGIN
     -- Update system stats
-    INSERT INTO system_stats (system_id, system_label, total_calls, calls_today, calls_this_hour, last_call_time)
-    VALUES (NEW.system_id, NEW.system_label, 1, 1, 1, NEW.timestamp)
+    INSERT INTO system_stats (system_id, system_label, total_calls, calls_today, calls_this_hour, last_call_time, last_updated)
+    VALUES (NEW.system_id, NEW.system_label, 1, 1, 1, NEW.timestamp, NOW())
     ON CONFLICT (system_id) DO UPDATE SET
         total_calls = system_stats.total_calls + 1,
         calls_today = CASE
@@ -184,42 +180,47 @@ BEGIN
             ELSE 1
         END,
         last_call_time = NEW.timestamp,
-        system_label = COALESCE(NEW.system_label, system_stats.system_label);
+        system_label = COALESCE(NEW.system_label, system_stats.system_label),
+        last_updated = NOW();
 
     -- Update talkgroup stats if talkgroup is present
     IF NEW.talkgroup IS NOT NULL THEN
-        INSERT INTO talkgroup_stats (system_id, talkgroup, talkgroup_label, talkgroup_group, total_calls, last_call_time)
-        VALUES (NEW.system_id, NEW.talkgroup, NEW.talkgroup_label, NEW.talkgroup_group, 1, NEW.timestamp)
+        INSERT INTO talkgroup_stats (system_id, talkgroup, talkgroup_label, talkgroup_group, total_calls, last_call_time, last_updated)
+        VALUES (NEW.system_id, NEW.talkgroup, NEW.talkgroup_label, NEW.talkgroup_group, 1, NEW.timestamp, NOW())
         ON CONFLICT (system_id, talkgroup) DO UPDATE SET
             total_calls = talkgroup_stats.total_calls + 1,
             last_call_time = NEW.timestamp,
             talkgroup_label = COALESCE(NEW.talkgroup_label, talkgroup_stats.talkgroup_label),
-            talkgroup_group = COALESCE(NEW.talkgroup_group, talkgroup_stats.talkgroup_group);
+            talkgroup_group = COALESCE(NEW.talkgroup_group, talkgroup_stats.talkgroup_group),
+            last_updated = NOW();
     END IF;
 
     -- Update source stats if source is present
     IF NEW.source IS NOT NULL THEN
-        INSERT INTO source_stats (system_id, source, talker_alias, total_calls, last_call_time)
-        VALUES (NEW.system_id, NEW.source, NEW.talker_alias, 1, NEW.timestamp)
+        INSERT INTO source_stats (system_id, source, talker_alias, total_calls, last_call_time, last_updated)
+        VALUES (NEW.system_id, NEW.source, NEW.talker_alias, 1, NEW.timestamp, NOW())
         ON CONFLICT (system_id, source) DO UPDATE SET
             total_calls = source_stats.total_calls + 1,
             last_call_time = NEW.timestamp,
-            talker_alias = COALESCE(NEW.talker_alias, source_stats.talker_alias);
+            talker_alias = COALESCE(NEW.talker_alias, source_stats.talker_alias),
+            last_updated = NOW();
     END IF;
 
     -- Update API key stats
     UPDATE api_keys SET
         total_calls = total_calls + 1,
-        last_call_time = NEW.timestamp
+        last_call_time = NEW.timestamp,
+        updated_at = NOW()
     WHERE key = NEW.api_key;
 
     -- Update upload stats
     IF NEW.upload_ip IS NOT NULL THEN
-        INSERT INTO upload_stats (upload_ip, total_uploads, last_upload_time)
-        VALUES (NEW.upload_ip, 1, NEW.upload_time)
+        INSERT INTO upload_stats (upload_ip, total_uploads, last_upload_time, last_updated)
+        VALUES (NEW.upload_ip, 1, NEW.upload_time, NOW())
         ON CONFLICT (upload_ip) DO UPDATE SET
             total_uploads = upload_stats.total_uploads + 1,
-            last_upload_time = NEW.upload_time;
+            last_upload_time = NEW.upload_time,
+            last_updated = NOW();
     END IF;
 
     RETURN NEW;

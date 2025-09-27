@@ -9,7 +9,7 @@
 // Command-line flags with secure defaults
 DEFINE_int32(http_port, 8080, "Port to listen on");
 DEFINE_int32(threads, 4, "Number of threads to use");
-DEFINE_string(ip, "127.0.0.1", "IP address to bind to (default: localhost only)");
+DEFINE_string(ip, "0.0.0.0", "IP address to bind to (default: all interfaces)");
 DEFINE_bool(enable_http2, true, "Enable HTTP/2 support");
 DEFINE_bool(enable_ssl, false, "Enable SSL/TLS (requires cert and key files)");
 DEFINE_string(ssl_cert, "", "Path to SSL certificate file");

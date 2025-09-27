@@ -1,5 +1,18 @@
-# Go implementation build file
-# Week 2 target - native HTTP server
+# Buck2 build file for Go implementation
+# Phase 2: Native HTTP server with Ent GraphQL
 
-# Placeholder for Go server build target
-# Will be implemented in Week 2
+# Build the Go server binary
+genrule(
+    name = "build_server",
+    srcs = glob(["**/*.go", "go.mod", "go.sum"]),
+    out = "radio-go-server",
+    cmd = "cd $SRCDIR && GO111MODULE=on go build -o $OUT cmd/server/main.go",
+    visibility = ["PUBLIC"],
+)
+
+# Alias for consistency with other implementations
+alias(
+    name = "server",
+    actual = ":build_server",
+    visibility = ["PUBLIC"],
+)

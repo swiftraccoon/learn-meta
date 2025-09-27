@@ -9,6 +9,8 @@
 #include <proxygen/httpserver/RequestHandler.h>
 #include <proxygen/httpserver/RequestHandlerFactory.h>
 #include <proxygen/httpserver/ResponseBuilder.h>
+#include "DatabaseConnection.h"
+#include "BackendRouter.h"
 
 namespace learn_meta {
 
@@ -46,6 +48,9 @@ struct HealthHandler : public proxygen::RequestHandler {
  */
 struct CallUploadHandler : public proxygen::RequestHandler {
  public:
+  explicit CallUploadHandler(DatabaseConnection* db, BackendRouter* router)
+      : db_(db), router_(router) {}
+
   void onRequest(std::unique_ptr<proxygen::HTTPMessage> headers) noexcept override;
   void onBody(std::unique_ptr<folly::IOBuf> body) noexcept override;
   void onEOM() noexcept override;
@@ -58,6 +63,10 @@ struct CallUploadHandler : public proxygen::RequestHandler {
   size_t bodySize_{0};
   bool isAuthorized_{false};
   std::string apiKey_;
+  DatabaseConnection* db_{nullptr};
+  BackendRouter* router_{nullptr};
+  std::string contentType_;
+  std::string acceptHeader_;
 };
 
 /**
@@ -68,19 +77,31 @@ struct CallUploadHandler : public proxygen::RequestHandler {
  * - Request routing
  * - Metrics collection
  * - Request ID generation
+ * - Database connection management
  * - Rate limiting (TODO)
  */
 struct HandlerFactory : public proxygen::RequestHandlerFactory {
  public:
+  HandlerFactory();
+  ~HandlerFactory();
+
   void onServerStart(folly::EventBase* evb) noexcept override;
   void onServerStop() noexcept override;
   proxygen::RequestHandler* onRequest(
       proxygen::RequestHandler* handler,
       proxygen::HTTPMessage* msg) noexcept override;
 
+  // Get database connection (for handlers)
+  DatabaseConnection* getDatabase() { return db_.get(); }
+
+  // Get backend router (for handlers)
+  BackendRouter* getRouter() { return router_.get(); }
+
  private:
   std::atomic<uint64_t> requestCount_{0};
   std::atomic<uint64_t> errorCount_{0};
+  std::unique_ptr<DatabaseConnection> db_;
+  std::unique_ptr<BackendRouter> router_;
 };
 
 /**

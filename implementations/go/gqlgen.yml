@@ -1,0 +1,37 @@
+# gqlgen configuration for Ent integration
+schema:
+  - graph/*.graphql
+  - ent.graphql
+
+exec:
+  filename: graph/generated.go
+  package: graph
+
+model:
+  filename: graph/model/models_gen.go
+  package: model
+
+resolver:
+  layout: follow-schema
+  dir: graph
+  package: graph
+
+# Autobind Ent types
+autobind:
+  - "github.com/learn-meta/radio-go/ent"
+  - "github.com/learn-meta/radio-go/ent/radiocall"
+  - "github.com/learn-meta/radio-go/ent/systemstats"
+  - "github.com/learn-meta/radio-go/ent/talkgroupstats"
+
+models:
+  ID:
+    model:
+      - github.com/99designs/gqlgen/graphql.ID
+      - github.com/99designs/gqlgen/graphql.Int
+      - github.com/99designs/gqlgen/graphql.Int64
+      - github.com/99designs/gqlgen/graphql.Int32
+  Int:
+    model:
+      - github.com/99designs/gqlgen/graphql.Int
+      - github.com/99designs/gqlgen/graphql.Int64
+      - github.com/99designs/gqlgen/graphql.Int32

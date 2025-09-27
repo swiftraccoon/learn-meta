@@ -51,3 +51,14 @@ homebrew_library(
         ":gflags",
     ],
 )
+
+# libpqxx - Modern C++ PostgreSQL library
+homebrew_library(
+    name = "libpqxx",
+    brew = "libpqxx",
+    exported_linker_flags = [
+        "-L/opt/homebrew/opt/libpq/lib",
+        "-lpqxx",
+        "-lpq",
+    ],
+)

@@ -1,0 +1,39 @@
+# tests/BUCK - Build configuration for integration tests
+
+cxx_test(
+    name = "sdrtrunk_integration",
+    srcs = [
+        "sdrtrunk_test.cpp",
+    ],
+    compiler_flags = [
+        "-std=c++20",
+        "-Wall",
+        "-Wextra",
+    ],
+    deps = [
+        "//third-party:glog",
+        "//third-party:gflags",
+        "//third-party:folly",
+        # Note: cpr (C++ HTTP client) would need to be added to third-party
+    ],
+    visibility = ["PUBLIC"],
+)
+
+# Python test script for simulating SDRTrunk behavior
+python_test(
+    name = "sdrtrunk_simulator",
+    srcs = ["sdrtrunk_simulator.py"],
+    deps = [
+        # Add Python deps as needed
+    ],
+)
+
+# Shell script for end-to-end testing
+sh_test(
+    name = "e2e_test",
+    test = "run_e2e_test.sh",
+    data = [
+        "//:gateway",
+        ":sdrtrunk_integration",
+    ],
+)
