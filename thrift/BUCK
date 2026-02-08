@@ -1,6 +1,24 @@
-# Thrift IDL build file
-# Defines the radio service interface for fbthrift implementations
+load("@fbthrift//thrift:thrift.bzl", "thrift_library")
 
-# Placeholder for Thrift compilation targets
-# Will be implemented when we generate bindings for C++, Python, Rust
-# Week 2 target
+# Thrift IDL build file - Generates bindings for multiple languages
+thrift_library(
+    name = "radio",
+    srcs = ["radio.thrift"],
+    languages = ["cpp2"],
+    visibility = ["PUBLIC"],
+)
+
+# Additional targets for other languages when needed
+thrift_library(
+    name = "radio_python",
+    srcs = ["radio.thrift"],
+    languages = ["py"],
+    visibility = ["PUBLIC"],
+)
+
+thrift_library(
+    name = "radio_rust",
+    srcs = ["radio.thrift"],
+    languages = ["rust"],
+    visibility = ["PUBLIC"],
+)

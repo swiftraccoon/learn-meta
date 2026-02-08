@@ -218,11 +218,11 @@ BackendServer* BackendRouter::selectByLeastConn() {
 // BackendClient implementation
 folly::Future<BackendClient::Response> BackendClient::forwardRequest(
     const BackendServer& backend,
-    const Request& request,
+    Request request,
     std::chrono::milliseconds timeout) {
 
-  return folly::via(folly::getCPUExecutor().get())
-      .thenValue([backend, request, timeout](auto&&) -> Response {
+  return folly::via(folly::getGlobalCPUExecutor().get())
+      .thenValue([backend, request = std::move(request), timeout](auto&&) mutable -> Response {
         Response response;
 
         // Use curl for simplicity (in production, would use Proxygen HTTPClient)

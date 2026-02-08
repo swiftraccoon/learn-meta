@@ -438,7 +438,7 @@ void CallUploadHandler::onEOM() noexcept {
         // Create request for backend
         BackendClient::Request backendRequest;
         backendRequest.method = "POST";
-        backendRequest.path = "/process-call";
+        backendRequest.path = "/api/process";
         backendRequest.headers["Content-Type"] = "application/json";
         backendRequest.body = folly::IOBuf::copyBuffer(folly::toJson(jsonData));
 

@@ -132,7 +132,7 @@ class BackendClient {
   // Forward request to backend
   static folly::Future<Response> forwardRequest(
       const BackendServer& backend,
-      const Request& request,
+      Request request,
       std::chrono::milliseconds timeout = std::chrono::milliseconds(5000));
 
   // Simple HTTP client for health checks

@@ -1,5 +1,79 @@
-# C++ fbthrift implementation build file
-# Week 2 target - fbthrift RPC server
+load("@prelude//cpp:defs.bzl", "cpp_binary", "cpp_library")
 
-# Placeholder for C++ fbthrift server build target
-# Will be implemented in Week 2
+# Generated Thrift files (direct file references since Buck2 thrift integration is complex)
+cpp_library(
+    name = "radio_thrift_generated",
+    srcs = [
+        "//thrift/gen-cpp2:RadioService.cpp",
+        "//thrift/gen-cpp2:RadioServiceAsyncClient.cpp",
+        "//thrift/gen-cpp2:radio_constants.cpp",
+        "//thrift/gen-cpp2:radio_data.cpp",
+        "//thrift/gen-cpp2:radio_metadata.cpp",
+        "//thrift/gen-cpp2:radio_types.cpp",
+        "//thrift/gen-cpp2:radio_types_binary.cpp",
+        "//thrift/gen-cpp2:radio_types_compact.cpp",
+        "//thrift/gen-cpp2:radio_types_serialization.cpp",
+    ],
+    headers = [
+        "//thrift/gen-cpp2:RadioService.h",
+        "//thrift/gen-cpp2:RadioServiceAsyncClient.h",
+        "//thrift/gen-cpp2:radio_constants.h",
+        "//thrift/gen-cpp2:radio_data.h",
+        "//thrift/gen-cpp2:radio_metadata.h",
+        "//thrift/gen-cpp2:radio_types.h",
+        "//thrift/gen-cpp2:radio_types.tcc",
+        "//thrift/gen-cpp2:radio_types_fwd.h",
+    ],
+    compiler_flags = [
+        "-I$(location //thrift/gen-cpp2)",
+        "-std=c++17",
+    ],
+    visibility = ["PUBLIC"],
+)
+
+cpp_library(
+    name = "radio_service_handler",
+    srcs = [
+        "src/RadioServiceHandler.cpp",
+        "src/DatabaseConnection.cpp",
+    ],
+    headers = [
+        "src/RadioServiceHandler.h",
+        "src/DatabaseConnection.h",
+    ],
+    deps = [
+        ":radio_thrift_generated",
+        "//third-party:libpq",
+        "//third-party:glog",
+    ],
+    visibility = ["PUBLIC"],
+)
+
+cpp_library(
+    name = "http_bridge",
+    srcs = [
+        "src/HttpBridge.cpp",
+        "src/MultipartParser.cpp",
+    ],
+    headers = [
+        "src/HttpBridge.h",
+        "src/MultipartParser.h",
+    ],
+    deps = [
+        ":radio_service_handler",
+        "//third-party:folly",
+    ],
+    visibility = ["PUBLIC"],
+)
+
+cpp_binary(
+    name = "server",
+    srcs = [
+        "src/main.cpp",
+    ],
+    deps = [
+        ":http_bridge",
+        ":radio_service_handler",
+    ],
+    visibility = ["PUBLIC"],
+)
