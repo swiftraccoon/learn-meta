@@ -1,0 +1,9 @@
+# GraphQL gateway build file
+
+genrule(
+    name = "server",
+    srcs = glob(["**/*.go", "**/*.graphqls", "go.mod", "go.sum", "gqlgen.yml"]),
+    out = "graphql-server",
+    cmd = "cd $SRCDIR && GO111MODULE=on go build -o $OUT server.go",
+    visibility = ["PUBLIC"],
+)

@@ -102,6 +102,8 @@ struct HandlerFactory : public proxygen::RequestHandlerFactory {
   std::atomic<uint64_t> errorCount_{0};
   std::unique_ptr<DatabaseConnection> db_;
   std::unique_ptr<BackendRouter> router_;
+  folly::EventBase* evb_{nullptr};
+  std::unique_ptr<folly::AsyncTimeout> healthCheckTimer_;
 };
 
 /**

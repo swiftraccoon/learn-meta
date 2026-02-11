@@ -134,11 +134,8 @@ std::string DatabaseConnection::storeCall(const RadioCall& call) {
     std::string id = PQgetvalue(result, 0, 0);
     PQclear(result);
 
-    // Update statistics (like in Go implementation)
-    updateSystemStats(call);
-    if (call.talkgroup_ref() && *call.talkgroup_ref() > 0) {
-        updateTalkgroupStats(call);
-    }
+    // Statistics are updated automatically by the database trigger
+    // (update_call_statistics) on INSERT into radio_calls
 
     return id;
 }

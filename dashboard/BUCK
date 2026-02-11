@@ -1,0 +1,9 @@
+# React dashboard build file
+
+genrule(
+    name = "dashboard",
+    srcs = glob(["src/**/*.tsx", "src/**/*.ts", "index.html", "package.json", "tsconfig.json", "vite.config.ts"]),
+    out = "dist",
+    cmd = "cd $SRCDIR && npm install && npm run build && cp -r dist $OUT",
+    visibility = ["PUBLIC"],
+)

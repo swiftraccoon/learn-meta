@@ -1,5 +1,9 @@
-# Rust fbthrift implementation build file
-# Week 2 target - fbthrift with Tokio async runtime
+# Rust Axum implementation build file
 
-# Placeholder for Rust fbthrift server build target
-# Will be implemented in Week 2
+genrule(
+    name = "server",
+    srcs = glob(["src/**/*.rs", "Cargo.toml"]),
+    out = "radio-rust-server",
+    cmd = "cd $SRCDIR && cargo build --release && cp target/release/radio-rust $OUT",
+    visibility = ["PUBLIC"],
+)

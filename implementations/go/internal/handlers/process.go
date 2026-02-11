@@ -10,8 +10,6 @@ import (
 
 	"github.com/learn-meta/radio-go/ent"
 	"github.com/learn-meta/radio-go/ent/radiocall"
-	"github.com/learn-meta/radio-go/ent/systemstats"
-	"github.com/learn-meta/radio-go/ent/talkgroupstats"
 )
 
 // CallData represents the incoming call data from the gateway
@@ -191,19 +189,8 @@ func (h *ProcessHandler) processCall(ctx context.Context, data *CallData) (int, 
 		return 0, fmt.Errorf("creating call: %w", err)
 	}
 
-	// Update system statistics
-	err = h.updateSystemStats(ctx, tx, data)
-	if err != nil {
-		return 0, fmt.Errorf("updating system stats: %w", err)
-	}
-
-	// Update talkgroup statistics if applicable
-	if data.Talkgroup != nil && *data.Talkgroup > 0 {
-		err = h.updateTalkgroupStats(ctx, tx, data)
-		if err != nil {
-			return 0, fmt.Errorf("updating talkgroup stats: %w", err)
-		}
-	}
+	// Statistics are updated automatically by the database trigger
+	// (update_call_statistics) on INSERT into radio_calls
 
 	// Commit the transaction
 	if err := tx.Commit(); err != nil {
@@ -211,100 +198,6 @@ func (h *ProcessHandler) processCall(ctx context.Context, data *CallData) (int, 
 	}
 
 	return call.ID, nil
-}
-
-// updateSystemStats updates or creates system statistics
-func (h *ProcessHandler) updateSystemStats(ctx context.Context, tx *ent.Tx, data *CallData) error {
-	// Try to get existing stats
-	stats, err := tx.SystemStats.Query().
-		Where(systemstats.SystemID(data.SystemID)).
-		Only(ctx)
-
-	now := time.Now()
-	if err != nil {
-		// Create new stats if not found
-		if ent.IsNotFound(err) {
-			create := tx.SystemStats.Create().
-				SetSystemID(data.SystemID).
-				SetTotalCalls(1).
-				SetFirstSeen(now).
-				SetLastUpdated(now)
-
-			if data.SystemLabel != nil {
-				create.SetSystemLabel(*data.SystemLabel)
-			}
-
-			_, err = create.Save(ctx)
-			return err
-		}
-		return err
-	}
-
-	// Update existing stats
-	update := tx.SystemStats.UpdateOne(stats).
-		SetTotalCalls(stats.TotalCalls + 1).
-		SetLastUpdated(now)
-
-	if data.SystemLabel != nil && stats.SystemLabel == nil {
-		update.SetSystemLabel(*data.SystemLabel)
-	}
-
-	_, err = update.Save(ctx)
-	return err
-}
-
-// updateTalkgroupStats updates or creates talkgroup statistics
-func (h *ProcessHandler) updateTalkgroupStats(ctx context.Context, tx *ent.Tx, data *CallData) error {
-	if data.Talkgroup == nil {
-		return nil
-	}
-
-	// Try to get existing stats
-	stats, err := tx.TalkgroupStats.Query().
-		Where(
-			talkgroupstats.SystemID(data.SystemID),
-			talkgroupstats.Talkgroup(*data.Talkgroup),
-		).
-		Only(ctx)
-
-	now := time.Now()
-	if err != nil {
-		// Create new stats if not found
-		if ent.IsNotFound(err) {
-			create := tx.TalkgroupStats.Create().
-				SetSystemID(data.SystemID).
-				SetTalkgroup(*data.Talkgroup).
-				SetTotalCalls(1).
-				SetFirstSeen(now).
-				SetLastUpdated(now)
-
-			if data.TalkgroupLabel != nil {
-				create.SetTalkgroupLabel(*data.TalkgroupLabel)
-			}
-			if data.TalkgroupGroup != nil {
-				create.SetTalkgroupGroup(*data.TalkgroupGroup)
-			}
-
-			_, err = create.Save(ctx)
-			return err
-		}
-		return err
-	}
-
-	// Update existing stats
-	update := tx.TalkgroupStats.UpdateOne(stats).
-		SetTotalCalls(stats.TotalCalls + 1).
-		SetLastUpdated(now)
-
-	if data.TalkgroupLabel != nil && stats.TalkgroupLabel == nil {
-		update.SetTalkgroupLabel(*data.TalkgroupLabel)
-	}
-	if data.TalkgroupGroup != nil && stats.TalkgroupGroup == nil {
-		update.SetTalkgroupGroup(*data.TalkgroupGroup)
-	}
-
-	_, err = update.Save(ctx)
-	return err
 }
 
 // sendResponse sends a JSON response

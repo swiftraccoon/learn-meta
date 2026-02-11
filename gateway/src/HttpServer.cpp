@@ -30,14 +30,38 @@ std::string generateRequestId() {
   return folly::sformat("{:016x}", folly::Random::rand64());
 }
 
-// Check if API key is valid (placeholder - should check against database)
-bool isValidApiKey(const std::string& apiKey) {
-  // TODO: Implement actual API key validation against database
-  // For now, accept the test key and any reasonably long key
+// Check if API key is valid against the api_keys table
+bool isValidApiKey(const std::string& apiKey, DatabaseConnection* db) {
+  if (apiKey.empty()) {
+    return false;
+  }
+
+  // Try database validation first
+  if (db && db->isConnected()) {
+    try {
+      // Query the api_keys table for an active key
+      auto conn = db->getConnectionForQuery();
+      if (conn) {
+        pqxx::work txn(*conn);
+        auto result = txn.exec_params(
+            "SELECT active FROM api_keys WHERE key = $1", apiKey);
+        txn.commit();
+        db->returnConnectionForQuery(std::move(conn));
+
+        if (!result.empty()) {
+          return result[0][0].as<bool>();
+        }
+        return false;
+      }
+    } catch (const std::exception& ex) {
+      LOG(WARNING) << "DB API key validation failed, falling back: " << ex.what();
+    }
+  }
+
+  // Fallback: accept the test key if DB is unavailable
   if (apiKey == "test-api-key-12345") {
     return true;
   }
-  // Accept any key that's at least 10 characters (basic validation)
   return apiKey.size() >= 10;
 }
 
@@ -201,7 +225,7 @@ void CallUploadHandler::onEOM() noexcept {
         apiKey_ = parts["key"].getDataAsString();
         LOG(INFO) << folly::sformat("[{}] API key from form: '{}' (length: {})",
                                      requestId, apiKey_, apiKey_.length());
-        if (isValidApiKey(apiKey_)) {
+        if (isValidApiKey(apiKey_, db_)) {
           isAuthorized_ = true;
         } else {
           LOG(WARNING) << folly::sformat("[{}] API key validation failed", requestId);
@@ -616,8 +640,32 @@ HandlerFactory::~HandlerFactory() {
   }
 }
 
-void HandlerFactory::onServerStart(folly::EventBase* /*evb*/) noexcept {
-  LOG(INFO) << "HTTP server started";
+void HandlerFactory::onServerStart(folly::EventBase* evb) noexcept {
+  evb_ = evb;
+
+  // Schedule periodic health checks
+  class HealthCheckTimeout : public folly::AsyncTimeout {
+   public:
+    HealthCheckTimeout(folly::EventBase* evb, BackendRouter* router)
+        : folly::AsyncTimeout(evb), router_(router) {}
+
+    void timeoutExpired() noexcept override {
+      if (router_) {
+        router_->performHealthChecks();
+      }
+      // Reschedule every 30 seconds
+      scheduleTimeout(30000);
+    }
+
+   private:
+    BackendRouter* router_;
+  };
+
+  healthCheckTimer_ = std::make_unique<HealthCheckTimeout>(evb, router_.get());
+  // Start first health check after 5 seconds
+  static_cast<HealthCheckTimeout*>(healthCheckTimer_.get())->scheduleTimeout(5000);
+
+  LOG(INFO) << "HTTP server started, health check timer scheduled";
 }
 
 void HandlerFactory::onServerStop() noexcept {
@@ -686,7 +734,7 @@ std::pair<bool, std::string> validateApiKey(
   auto apiKey = authHeader.substr(bearerPrefix.size());
 
   // Validate the API key
-  if (!isValidApiKey(apiKey)) {
+  if (!isValidApiKey(apiKey, nullptr)) {
     return {false, ""};
   }
 

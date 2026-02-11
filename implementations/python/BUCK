@@ -1,5 +1,20 @@
-# Python fbthrift implementation build file
-# Week 2 target - fbthrift + FastAPI server
+# Python FastAPI implementation build file
 
-# Placeholder for Python fbthrift server build target
-# Will be implemented in Week 2
+genrule(
+    name = "server",
+    srcs = glob(["**/*.py", "requirements.txt"]),
+    out = "radio-python-server",
+    cmd = """
+        cd $SRCDIR
+        python3 -m venv $TMP/venv
+        $TMP/venv/bin/pip install -r requirements.txt -q
+        cat > $OUT << 'SCRIPT'
+#!/bin/bash
+DIR="$(cd "$(dirname "$0")/.." && pwd)/implementations/python"
+cd "$DIR"
+PYTHONPATH="$DIR" exec python3 -m src.main "$@"
+SCRIPT
+        chmod +x $OUT
+    """,
+    visibility = ["PUBLIC"],
+)

@@ -87,6 +87,9 @@ class BackendRouter {
 
   Stats getStats() const;
 
+ // Perform health checks on all backends
+  void performHealthChecks();
+
  private:
   Config config_;
   std::vector<BackendServer> backends_;
@@ -100,9 +103,6 @@ class BackendRouter {
 
   // Health check timer
   std::unique_ptr<folly::AsyncTimeout> healthCheckTimer_;
-
-  // Perform health checks on all backends
-  void performHealthChecks();
 
   // Select backend based on strategy
   BackendServer* selectByRoundRobin();

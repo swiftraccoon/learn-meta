@@ -83,6 +83,10 @@ class DatabaseConnection {
   // Health check
   bool checkHealth();
 
+  // Expose connection for direct queries (e.g., API key validation)
+  std::unique_ptr<pqxx::connection> getConnectionForQuery() { return getConnection(); }
+  void returnConnectionForQuery(std::unique_ptr<pqxx::connection> conn) { returnConnection(std::move(conn)); }
+
  private:
   Config config_;
   mutable folly::Synchronized<std::vector<std::unique_ptr<pqxx::connection>>> connectionPool_;

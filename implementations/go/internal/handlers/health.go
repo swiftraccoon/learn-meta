@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/learn-meta/radio-go/ent"
@@ -52,7 +53,7 @@ func (h *HealthHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			response.Details["database_error"] = err.Error()
 		} else {
 			response.DatabaseStatus = "connected"
-			response.Details["total_calls"] = string(rune(count))
+			response.Details["total_calls"] = strconv.Itoa(count)
 		}
 	} else {
 		response.DatabaseStatus = "not_configured"

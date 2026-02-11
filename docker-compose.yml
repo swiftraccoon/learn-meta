@@ -1,0 +1,94 @@
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: sdrtrunk
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./schema/database.sql:/docker-entrypoint-initdb.d/01-schema.sql
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  go-backend:
+    build:
+      context: ./implementations/go
+      dockerfile: Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      SERVER_PORT: "8001"
+      DATABASE_URL: "postgres://postgres:password@postgres:5432/sdrtrunk?sslmode=disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  python-backend:
+    build:
+      context: ./implementations/python
+      dockerfile: Dockerfile
+    ports:
+      - "8003:8003"
+    environment:
+      SERVER_PORT: "8003"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: sdrtrunk
+      DB_USER: postgres
+      DB_PASSWORD: password
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  rust-backend:
+    build:
+      context: ./implementations/rust
+      dockerfile: Dockerfile
+    ports:
+      - "8004:8004"
+    environment:
+      SERVER_PORT: "8004"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: sdrtrunk
+      DB_USER: postgres
+      DB_PASSWORD: password
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  graphql:
+    build:
+      context: ./graphql
+      dockerfile: Dockerfile
+    ports:
+      - "8005:8005"
+    environment:
+      SERVER_PORT: "8005"
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: sdrtrunk
+      DB_USER: postgres
+      DB_PASSWORD: password
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    depends_on:
+      - graphql
+
+volumes:
+  pgdata:

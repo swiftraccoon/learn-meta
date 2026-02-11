@@ -61,6 +61,10 @@ func main() {
 	statsHandler := handlers.NewStatsHandler(client)
 	router.Handle(cfg.StatsPath, statsHandler).Methods("GET")
 
+	// Recent calls handler
+	recentCallsHandler := handlers.NewRecentCallsHandler(client)
+	router.Handle("/api/calls/recent", recentCallsHandler).Methods("GET")
+
 	// Setup GraphQL if enabled and database is available
 	if cfg.EnableGraphQL && client != nil {
 		setupGraphQL(router, client, cfg.GraphQLPath)

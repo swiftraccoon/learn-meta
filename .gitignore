@@ -49,7 +49,7 @@ cmake-build-*/
 *.cover
 *.coverprofile
 vendor/
-go.sum
+# go.sum should be committed for reproducible builds
 /bin/
 /pkg/
 
@@ -86,7 +86,7 @@ htmlcov/
 .hypothesis/
 
 # Rust artifacts
-/target/
+**/target/
 **/*.rs.bk
 *.pdb
 Cargo.lock

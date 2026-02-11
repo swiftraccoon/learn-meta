@@ -27,6 +27,7 @@ cxx_binary(
         "//third-party:proxygen",
         "//third-party:folly",
         "//third-party:libpqxx",
+        "//third-party:curl",
     ],
     visibility = ["PUBLIC"],
 )

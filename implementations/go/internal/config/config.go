@@ -24,7 +24,7 @@ func Load() *Config {
 		EnableGraphQL:   getEnvBool("ENABLE_GRAPHQL", true),
 		GraphQLPath:     getEnv("GRAPHQL_PATH", "/graphql"),
 		HealthCheckPath: getEnv("HEALTH_PATH", "/health"),
-		ProcessPath:     getEnv("PROCESS_PATH", "/process-call"),
+		ProcessPath:     getEnv("PROCESS_PATH", "/api/process"),
 		StatsPath:       getEnv("STATS_PATH", "/stats"),
 	}
 }

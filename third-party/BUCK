@@ -62,3 +62,21 @@ homebrew_library(
         "-lpq",
     ],
 )
+
+# libpq - PostgreSQL C client library (for C++ impl using raw libpq)
+homebrew_library(
+    name = "libpq",
+    brew = "libpq",
+    homebrew_header_path = "include",
+    exported_linker_flags = [
+        "-L/opt/homebrew/opt/libpq/lib",
+        "-lpq",
+    ],
+)
+
+# curl - HTTP client library
+homebrew_library(
+    name = "curl",
+    brew = "curl",
+    exported_linker_flags = ["-lcurl"],
+)
