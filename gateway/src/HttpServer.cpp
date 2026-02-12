@@ -643,27 +643,9 @@ HandlerFactory::~HandlerFactory() {
 void HandlerFactory::onServerStart(folly::EventBase* evb) noexcept {
   evb_ = evb;
 
-  // Schedule periodic health checks
-  class HealthCheckTimeout : public folly::AsyncTimeout {
-   public:
-    HealthCheckTimeout(folly::EventBase* evb, BackendRouter* router)
-        : folly::AsyncTimeout(evb), router_(router) {}
-
-    void timeoutExpired() noexcept override {
-      if (router_) {
-        router_->performHealthChecks();
-      }
-      // Reschedule every 30 seconds
-      scheduleTimeout(30000);
-    }
-
-   private:
-    BackendRouter* router_;
-  };
-
+  // Schedule periodic health checks using the named class from HttpServer.h
   healthCheckTimer_ = std::make_unique<HealthCheckTimeout>(evb, router_.get());
-  // Start first health check after 5 seconds
-  static_cast<HealthCheckTimeout*>(healthCheckTimer_.get())->scheduleTimeout(5000);
+  healthCheckTimer_->scheduleTimeout(5000);
 
   LOG(INFO) << "HTTP server started, health check timer scheduled";
 }

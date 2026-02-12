@@ -9,10 +9,31 @@
 #include <proxygen/httpserver/RequestHandler.h>
 #include <proxygen/httpserver/RequestHandlerFactory.h>
 #include <proxygen/httpserver/ResponseBuilder.h>
+#include <folly/io/async/AsyncTimeout.h>
 #include "DatabaseConnection.h"
 #include "BackendRouter.h"
 
 namespace learn_meta {
+
+/**
+ * Periodic health check timer for backend servers.
+ * Calls BackendRouter::performHealthChecks() on a 30-second interval.
+ */
+class HealthCheckTimeout : public folly::AsyncTimeout {
+ public:
+  HealthCheckTimeout(folly::EventBase* evb, BackendRouter* router)
+      : folly::AsyncTimeout(evb), router_(router) {}
+
+  void timeoutExpired() noexcept override {
+    if (router_) {
+      router_->performHealthChecks();
+    }
+    scheduleTimeout(30000);
+  }
+
+ private:
+  BackendRouter* router_;
+};
 
 // Configuration constants
 constexpr size_t kMaxRequestBodySize = 10 * 1024 * 1024;  // 10MB
@@ -103,7 +124,7 @@ struct HandlerFactory : public proxygen::RequestHandlerFactory {
   std::unique_ptr<DatabaseConnection> db_;
   std::unique_ptr<BackendRouter> router_;
   folly::EventBase* evb_{nullptr};
-  std::unique_ptr<folly::AsyncTimeout> healthCheckTimer_;
+  std::unique_ptr<HealthCheckTimeout> healthCheckTimer_;
 };
 
 /**

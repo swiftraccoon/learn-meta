@@ -77,45 +77,29 @@ class Database:
                 return cur.fetchone()[0]
 
     def insert_call(self, data: Dict[str, Any]) -> str:
-        columns = ["api_key", "system_id", "timestamp", "processed", "processing_time"]
-        values = [data["apiKey"], data["systemId"], f"to_timestamp({data['timestamp']})", True, "NOW()"]
-        placeholders = ["%s", "%s", f"to_timestamp(%s)", "true", "NOW()"]
-
         field_map = {
-            "talkgroup": ("talkgroup", "%s"),
-            "frequency": ("frequency", "%s"),
-            "source": ("source", "%s"),
-            "systemLabel": ("system_label", "%s"),
-            "talkgroupLabel": ("talkgroup_label", "%s"),
-            "talkgroupGroup": ("talkgroup_group", "%s"),
-            "talkgroupTag": ("talkgroup_tag", "%s"),
-            "talkerAlias": ("talker_alias", "%s"),
-            "patches": ("patches", "%s"),
-            "audioPath": ("audio_path", "%s"),
-            "audioFilename": ("audio_filename", "%s"),
-            "audioContentType": ("audio_content_type", "%s"),
-            "audioSize": ("audio_size", "%s"),
-            "uploadIp": ("upload_ip", "%s"),
-            "testMode": ("test_mode", "%s"),
+            "talkgroup": "talkgroup",
+            "frequency": "frequency",
+            "source": "source",
+            "systemLabel": "system_label",
+            "talkgroupLabel": "talkgroup_label",
+            "talkgroupGroup": "talkgroup_group",
+            "talkgroupTag": "talkgroup_tag",
+            "talkerAlias": "talker_alias",
+            "patches": "patches",
+            "audioPath": "audio_path",
+            "audioFilename": "audio_filename",
+            "audioContentType": "audio_content_type",
+            "audioSize": "audio_size",
+            "uploadIp": "upload_ip",
+            "testMode": "test_mode",
         }
 
-        param_values = [data["apiKey"], data["systemId"], data["timestamp"]]
-
-        for json_key, (col_name, ph) in field_map.items():
-            if json_key in data and data[json_key] is not None:
-                columns.append(col_name)
-                placeholders.append(ph)
-                param_values.append(data[json_key])
-
-        # Build INSERT with parameterized query
-        col_str = ", ".join(columns)
-        # Fix: the timestamp and processing_time are SQL expressions, not params
-        # Rebuild properly
         cols = ["api_key", "system_id", "timestamp", "processed", "processing_time"]
         sql_parts = ["%s", "%s", "to_timestamp(%s)", "true", "NOW()"]
-        params = [data["apiKey"], data["systemId"], data["timestamp"]]
+        params: list = [data["apiKey"], data["systemId"], data["timestamp"]]
 
-        for json_key, (col_name, _) in field_map.items():
+        for json_key, col_name in field_map.items():
             if json_key in data and data[json_key] is not None:
                 cols.append(col_name)
                 sql_parts.append("%s")

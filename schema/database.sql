@@ -22,8 +22,10 @@ CREATE TABLE radio_calls (
 
     -- Radio metadata
     frequency BIGINT,
+    frequency_label VARCHAR(255),
     talkgroup INTEGER,
     source INTEGER,  -- Source radio ID
+    source_label VARCHAR(255),
 
     -- Labels and descriptions
     system_label VARCHAR(255),

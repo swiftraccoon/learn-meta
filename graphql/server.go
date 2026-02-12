@@ -6,11 +6,10 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"regexp"
 	"strconv"
-	"strings"
+	"time"
 
-	"github.com/learn-meta/graphql-gateway/graph"
+	"github.com/graphql-go/graphql"
 	"github.com/learn-meta/graphql-gateway/internal/database"
 	"github.com/rs/cors"
 )
@@ -27,22 +26,45 @@ func main() {
 		log.Println("Connected to PostgreSQL database")
 	}
 
-	resolver := &graph.Resolver{DB: db}
+	schema := buildSchema(db)
 
 	mux := http.NewServeMux()
 
-	// GraphQL endpoint
 	mux.HandleFunc("/query", func(w http.ResponseWriter, r *http.Request) {
-		handleGraphQL(w, r, resolver)
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		var params struct {
+			Query         string                 `json:"query"`
+			OperationName string                 `json:"operationName"`
+			Variables     map[string]interface{} `json:"variables"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]interface{}{
+				"errors": []map[string]string{{"message": "Invalid request body"}},
+			})
+			return
+		}
+
+		result := graphql.Do(graphql.Params{
+			Schema:         schema,
+			RequestString:  params.Query,
+			VariableValues: params.Variables,
+			OperationName:  params.OperationName,
+		})
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(result)
 	})
 
-	// Playground
 	mux.HandleFunc("/playground", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		fmt.Fprint(w, playgroundHTML)
 	})
 
-	// Health
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{
@@ -67,124 +89,284 @@ func main() {
 	}
 }
 
-type graphQLRequest struct {
-	Query         string                 `json:"query"`
-	OperationName string                 `json:"operationName"`
-	Variables     map[string]interface{} `json:"variables"`
-}
+func buildSchema(db *database.DB) graphql.Schema {
+	radioCallType := graphql.NewObject(graphql.ObjectConfig{
+		Name: "RadioCall",
+		Fields: graphql.Fields{
+			"id":               &graphql.Field{Type: graphql.NewNonNull(graphql.ID)},
+			"apiKey":           &graphql.Field{Type: graphql.NewNonNull(graphql.String)},
+			"systemId":         &graphql.Field{Type: graphql.NewNonNull(graphql.String)},
+			"timestamp":        &graphql.Field{Type: graphql.NewNonNull(graphql.String)},
+			"talkgroup":        &graphql.Field{Type: graphql.Int},
+			"frequency":        &graphql.Field{Type: graphql.Int},
+			"source":           &graphql.Field{Type: graphql.Int},
+			"systemLabel":      &graphql.Field{Type: graphql.String},
+			"talkgroupLabel":   &graphql.Field{Type: graphql.String},
+			"talkgroupGroup":   &graphql.Field{Type: graphql.String},
+			"talkgroupTag":     &graphql.Field{Type: graphql.String},
+			"talkerAlias":      &graphql.Field{Type: graphql.String},
+			"patches":          &graphql.Field{Type: graphql.String},
+			"audioPath":        &graphql.Field{Type: graphql.String},
+			"audioFilename":    &graphql.Field{Type: graphql.String},
+			"audioContentType": &graphql.Field{Type: graphql.String},
+			"audioSize":        &graphql.Field{Type: graphql.Int},
+			"uploadIp":         &graphql.Field{Type: graphql.String},
+			"testMode":         &graphql.Field{Type: graphql.Boolean},
+			"createdAt":        &graphql.Field{Type: graphql.String},
+		},
+	})
 
-func handleGraphQL(w http.ResponseWriter, r *http.Request, resolver *graph.Resolver) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
+	systemCallCountType := graphql.NewObject(graphql.ObjectConfig{
+		Name: "SystemCallCount",
+		Fields: graphql.Fields{
+			"systemId":   &graphql.Field{Type: graphql.NewNonNull(graphql.String)},
+			"label":      &graphql.Field{Type: graphql.String},
+			"totalCalls": &graphql.Field{Type: graphql.NewNonNull(graphql.Int)},
+		},
+	})
 
-	var req graphQLRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeGraphQLError(w, "Invalid request body")
-		return
-	}
+	talkgroupCallCountType := graphql.NewObject(graphql.ObjectConfig{
+		Name: "TalkgroupCallCount",
+		Fields: graphql.Fields{
+			"systemId":   &graphql.Field{Type: graphql.NewNonNull(graphql.String)},
+			"talkgroup":  &graphql.Field{Type: graphql.NewNonNull(graphql.Int)},
+			"label":      &graphql.Field{Type: graphql.String},
+			"group":      &graphql.Field{Type: graphql.String},
+			"totalCalls": &graphql.Field{Type: graphql.NewNonNull(graphql.Int)},
+		},
+	})
 
-	ctx := r.Context()
-	qr := resolver.Query()
+	callStatsType := graphql.NewObject(graphql.ObjectConfig{
+		Name: "CallStats",
+		Fields: graphql.Fields{
+			"totalCalls":   &graphql.Field{Type: graphql.NewNonNull(graphql.Int)},
+			"callsToday":   &graphql.Field{Type: graphql.NewNonNull(graphql.Int)},
+			"callsThisHour": &graphql.Field{Type: graphql.NewNonNull(graphql.Int)},
+			"systems":      &graphql.Field{Type: graphql.NewList(systemCallCountType)},
+			"talkgroups":   &graphql.Field{Type: graphql.NewList(talkgroupCallCountType)},
+		},
+	})
 
-	// Simple query dispatcher - parses common GraphQL query patterns
-	result, err := dispatchQuery(ctx, qr, req.Query, req.Variables)
+	systemInfoType := graphql.NewObject(graphql.ObjectConfig{
+		Name: "SystemInfo",
+		Fields: graphql.Fields{
+			"systemId":    &graphql.Field{Type: graphql.NewNonNull(graphql.String)},
+			"systemLabel": &graphql.Field{Type: graphql.String},
+			"totalCalls":  &graphql.Field{Type: graphql.NewNonNull(graphql.Int)},
+			"firstSeen":   &graphql.Field{Type: graphql.String},
+			"lastUpdated": &graphql.Field{Type: graphql.String},
+		},
+	})
+
+	talkgroupInfoType := graphql.NewObject(graphql.ObjectConfig{
+		Name: "TalkgroupInfo",
+		Fields: graphql.Fields{
+			"systemId":       &graphql.Field{Type: graphql.NewNonNull(graphql.String)},
+			"talkgroup":      &graphql.Field{Type: graphql.NewNonNull(graphql.Int)},
+			"talkgroupLabel": &graphql.Field{Type: graphql.String},
+			"talkgroupGroup": &graphql.Field{Type: graphql.String},
+			"totalCalls":     &graphql.Field{Type: graphql.NewNonNull(graphql.Int)},
+			"firstSeen":      &graphql.Field{Type: graphql.String},
+			"lastUpdated":    &graphql.Field{Type: graphql.String},
+		},
+	})
+
+	healthStatusType := graphql.NewObject(graphql.ObjectConfig{
+		Name: "HealthStatus",
+		Fields: graphql.Fields{
+			"status":         &graphql.Field{Type: graphql.NewNonNull(graphql.String)},
+			"databaseStatus": &graphql.Field{Type: graphql.NewNonNull(graphql.String)},
+			"timestamp":      &graphql.Field{Type: graphql.NewNonNull(graphql.String)},
+			"version":        &graphql.Field{Type: graphql.NewNonNull(graphql.String)},
+		},
+	})
+
+	queryType := graphql.NewObject(graphql.ObjectConfig{
+		Name: "Query",
+		Fields: graphql.Fields{
+			"recentCalls": &graphql.Field{
+				Type: graphql.NewList(radioCallType),
+				Args: graphql.FieldConfigArgument{
+					"limit":  &graphql.ArgumentConfig{Type: graphql.Int, DefaultValue: 50},
+					"offset": &graphql.ArgumentConfig{Type: graphql.Int, DefaultValue: 0},
+				},
+				Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+					if db == nil {
+						return nil, fmt.Errorf("database not connected")
+					}
+					limit, _ := p.Args["limit"].(int)
+					offset, _ := p.Args["offset"].(int)
+					return db.GetRecentCalls(limit, offset)
+				},
+			},
+			"call": &graphql.Field{
+				Type: radioCallType,
+				Args: graphql.FieldConfigArgument{
+					"id": &graphql.ArgumentConfig{Type: graphql.NewNonNull(graphql.ID)},
+				},
+				Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+					if db == nil {
+						return nil, fmt.Errorf("database not connected")
+					}
+					idStr, _ := p.Args["id"].(string)
+					id, err := strconv.Atoi(idStr)
+					if err != nil {
+						return nil, fmt.Errorf("invalid call ID")
+					}
+					return db.GetCall(id)
+				},
+			},
+			"statistics": &graphql.Field{
+				Type: callStatsType,
+				Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+					if db == nil {
+						return nil, fmt.Errorf("database not connected")
+					}
+					stats, err := db.GetStatistics()
+					if err != nil {
+						return nil, err
+					}
+					systems, err := db.GetSystems()
+					if err != nil {
+						return nil, err
+					}
+
+					var sysList []map[string]interface{}
+					for _, s := range systems {
+						m := map[string]interface{}{
+							"systemId":   s.SystemID,
+							"totalCalls": s.TotalCalls,
+						}
+						if s.SystemLabel.Valid {
+							m["label"] = s.SystemLabel.String
+						}
+						sysList = append(sysList, m)
+					}
+
+					tgs, err := db.GetAllTalkgroups()
+					if err != nil {
+						return nil, err
+					}
+					var tgList []map[string]interface{}
+					for _, t := range tgs {
+						m := map[string]interface{}{
+							"systemId":   t.SystemID,
+							"talkgroup":  t.Talkgroup,
+							"totalCalls": t.TotalCalls,
+						}
+						if t.TalkgroupLabel.Valid {
+							m["label"] = t.TalkgroupLabel.String
+						}
+						if t.TalkgroupGroup.Valid {
+							m["group"] = t.TalkgroupGroup.String
+						}
+						tgList = append(tgList, m)
+					}
+
+					return map[string]interface{}{
+						"totalCalls":   stats.TotalCalls,
+						"callsToday":   stats.CallsToday,
+						"callsThisHour": stats.CallsThisHour,
+						"systems":      sysList,
+						"talkgroups":   tgList,
+					}, nil
+				},
+			},
+			"systems": &graphql.Field{
+				Type: graphql.NewList(systemInfoType),
+				Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+					if db == nil {
+						return nil, fmt.Errorf("database not connected")
+					}
+					systems, err := db.GetSystems()
+					if err != nil {
+						return nil, err
+					}
+					var result []map[string]interface{}
+					for _, s := range systems {
+						m := map[string]interface{}{
+							"systemId":   s.SystemID,
+							"totalCalls": s.TotalCalls,
+						}
+						if s.SystemLabel.Valid {
+							m["systemLabel"] = s.SystemLabel.String
+						}
+						if s.FirstSeen.Valid {
+							m["firstSeen"] = s.FirstSeen.String
+						}
+						if s.LastUpdated.Valid {
+							m["lastUpdated"] = s.LastUpdated.String
+						}
+						result = append(result, m)
+					}
+					return result, nil
+				},
+			},
+			"talkgroups": &graphql.Field{
+				Type: graphql.NewList(talkgroupInfoType),
+				Args: graphql.FieldConfigArgument{
+					"systemId": &graphql.ArgumentConfig{Type: graphql.NewNonNull(graphql.String)},
+				},
+				Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+					if db == nil {
+						return nil, fmt.Errorf("database not connected")
+					}
+					systemID, _ := p.Args["systemId"].(string)
+					tgs, err := db.GetTalkgroups(systemID)
+					if err != nil {
+						return nil, err
+					}
+					var result []map[string]interface{}
+					for _, t := range tgs {
+						m := map[string]interface{}{
+							"systemId":   t.SystemID,
+							"talkgroup":  t.Talkgroup,
+							"totalCalls": t.TotalCalls,
+						}
+						if t.TalkgroupLabel.Valid {
+							m["talkgroupLabel"] = t.TalkgroupLabel.String
+						}
+						if t.TalkgroupGroup.Valid {
+							m["talkgroupGroup"] = t.TalkgroupGroup.String
+						}
+						if t.FirstSeen.Valid {
+							m["firstSeen"] = t.FirstSeen.String
+						}
+						if t.LastUpdated.Valid {
+							m["lastUpdated"] = t.LastUpdated.String
+						}
+						result = append(result, m)
+					}
+					return result, nil
+				},
+			},
+			"health": &graphql.Field{
+				Type: healthStatusType,
+				Resolve: func(p graphql.ResolveParams) (interface{}, error) {
+					status := "degraded"
+					dbStatus := "disconnected"
+					if db != nil && db.IsConnected() {
+						status = "healthy"
+						dbStatus = "connected"
+					}
+					return map[string]interface{}{
+						"status":         status,
+						"databaseStatus": dbStatus,
+						"timestamp":      time.Now().Format(time.RFC3339),
+						"version":        "1.0.0",
+					}, nil
+				},
+			},
+		},
+	})
+
+	schema, err := graphql.NewSchema(graphql.SchemaConfig{
+		Query: queryType,
+	})
 	if err != nil {
-		writeGraphQLError(w, err.Error())
-		return
+		log.Fatalf("Failed to create GraphQL schema: %v", err)
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"data": result,
-	})
-}
-
-func dispatchQuery(ctx interface{}, qr graph.QueryResolver, query string, variables map[string]interface{}) (map[string]interface{}, error) {
-	// Use context.Context
-	c := ctx.(interface{ Done() <-chan struct{} })
-	_ = c
-
-	result := make(map[string]interface{})
-	query = strings.TrimSpace(query)
-
-	// Parse top-level fields from the query
-	// Match patterns like: recentCalls(limit: 5) { ... }
-	// or: statistics { ... }
-	recentCallsRe := regexp.MustCompile(`recentCalls\s*(?:\(\s*limit:\s*(\d+)(?:\s*,\s*offset:\s*(\d+))?\s*\))?`)
-	if m := recentCallsRe.FindStringSubmatch(query); m != nil {
-		limit := 50
-		offset := 0
-		if m[1] != "" {
-			limit, _ = strconv.Atoi(m[1])
-		}
-		if m[2] != "" {
-			offset, _ = strconv.Atoi(m[2])
-		}
-		calls, err := qr.RecentCalls(nil, &limit, &offset)
-		if err != nil {
-			return nil, err
-		}
-		result["recentCalls"] = calls
-	}
-
-	callRe := regexp.MustCompile(`\bcall\s*\(\s*id:\s*"?(\d+)"?\s*\)`)
-	if m := callRe.FindStringSubmatch(query); m != nil {
-		call, err := qr.Call(nil, m[1])
-		if err != nil {
-			return nil, err
-		}
-		result["call"] = call
-	}
-
-	if strings.Contains(query, "statistics") {
-		stats, err := qr.Statistics(nil)
-		if err != nil {
-			return nil, err
-		}
-		result["statistics"] = stats
-	}
-
-	if strings.Contains(query, "systems") && !strings.Contains(query, "talkgroups") {
-		systems, err := qr.Systems(nil)
-		if err != nil {
-			return nil, err
-		}
-		result["systems"] = systems
-	}
-
-	talkgroupsRe := regexp.MustCompile(`talkgroups\s*\(\s*systemId:\s*"([^"]+)"\s*\)`)
-	if m := talkgroupsRe.FindStringSubmatch(query); m != nil {
-		tgs, err := qr.Talkgroups(nil, m[1])
-		if err != nil {
-			return nil, err
-		}
-		result["talkgroups"] = tgs
-	}
-
-	if strings.Contains(query, "health") {
-		health, err := qr.Health(nil)
-		if err != nil {
-			return nil, err
-		}
-		result["health"] = health
-	}
-
-	if len(result) == 0 {
-		return nil, fmt.Errorf("no recognized query fields found")
-	}
-
-	return result, nil
-}
-
-func writeGraphQLError(w http.ResponseWriter, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK) // GraphQL returns 200 even on errors
-	json.NewEncoder(w).Encode(map[string]interface{}{
-		"data":   nil,
-		"errors": []map[string]string{{"message": msg}},
-	})
+	return schema
 }
 
 const playgroundHTML = `<!DOCTYPE html>

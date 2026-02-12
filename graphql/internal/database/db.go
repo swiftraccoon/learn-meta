@@ -140,12 +140,6 @@ func (db *DB) GetRecentCalls(limit, offset int) ([]map[string]interface{}, error
 }
 
 func (db *DB) GetCall(id int) (map[string]interface{}, error) {
-	calls, err := db.GetRecentCalls(1, 0)
-	if err != nil {
-		return nil, err
-	}
-
-	// Query by specific ID
 	rows, err := db.conn.Query(
 		`SELECT id, api_key, system_id, timestamp::text, talkgroup, frequency,
 		source, system_label, talkgroup_label, talkgroup_group,
@@ -157,7 +151,6 @@ func (db *DB) GetCall(id int) (map[string]interface{}, error) {
 	}
 	defer rows.Close()
 
-	_ = calls // unused, overriding with specific query
 	if !rows.Next() {
 		return nil, nil
 	}
@@ -306,6 +299,25 @@ func (db *DB) GetTalkgroups(systemID string) ([]TalkgroupStat, error) {
 	rows, err := db.conn.Query(
 		"SELECT system_id, talkgroup, talkgroup_label, talkgroup_group, total_calls, first_seen::text, last_updated::text FROM talkgroup_stats WHERE system_id = $1 ORDER BY total_calls DESC",
 		systemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var tgs []TalkgroupStat
+	for rows.Next() {
+		var t TalkgroupStat
+		if err := rows.Scan(&t.SystemID, &t.Talkgroup, &t.TalkgroupLabel, &t.TalkgroupGroup, &t.TotalCalls, &t.FirstSeen, &t.LastUpdated); err != nil {
+			return nil, err
+		}
+		tgs = append(tgs, t)
+	}
+	return tgs, nil
+}
+
+func (db *DB) GetAllTalkgroups() ([]TalkgroupStat, error) {
+	rows, err := db.conn.Query(
+		"SELECT system_id, talkgroup, talkgroup_label, talkgroup_group, total_calls, first_seen::text, last_updated::text FROM talkgroup_stats ORDER BY total_calls DESC LIMIT 20")
 	if err != nil {
 		return nil, err
 	}

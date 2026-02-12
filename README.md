@@ -1,152 +1,213 @@
-# learn-meta
+# learn-meta: SDRTrunk Radio API
 
-A multi-language implementation of an SDRTrunk radio API system using Meta's open-source technologies.
+A multi-language SDRTrunk radio API system built with Meta open-source technologies. Four backend implementations (Go, C++, Python, Rust) share the same PostgreSQL schema and API contract, fronted by a Proxygen HTTP gateway and a GraphQL gateway powering a React dashboard.
 
-## Project Description
-
-This project implements the same radio call ingestion API in four programming languages (C++, Go, Python, Rust), all built with Meta's Buck2 build system. The implementations share a common architecture using Meta technologies including fbthrift for RPC, Proxygen for HTTP handling, and a React/Relay/GraphQL frontend.
-
-## Technologies Used
-
-### Core Technologies
-
-| Technology | Purpose | Implementation |
-|------------|---------|----------------|
-| fbthrift | RPC framework | C++, Python, Rust |
-| Buck2 | Build system | All languages |
-| Proxygen | HTTP gateway | C++ |
-| GraphQL | API Gateway | All implementations |
-| React | Web dashboard | Frontend |
-| Relay | GraphQL client | Frontend |
-| PostgreSQL | Database | Shared by all |
-
-## System Architecture
+## Architecture
 
 ```
-┌─────────────────┐
-│    SDRTrunk     │
-└────────┬────────┘
-         │ HTTP/2
-         ▼
-┌──────────────────────────────────────┐
-│      HTTP API Gateway (C++)           │
-│         Proxygen Framework            │
-│   - Multipart upload handling         │
-│   - Routes to implementations         │
-│   - Meta's production HTTP stack      │
-└──────────────────────────────────────┘
-         │
-         ├─────────────┬─────────────┬─────────────┬─────────────┐
-         ▼             ▼             ▼             ▼             ▼
-┌─────────────┐ ┌─────────────┐ ┌─────────────┐ ┌─────────────┐ ┌─────────────┐
-│   Go Impl   │ │  C++ Impl   │ │Python Impl  │ │  Rust Impl  │ │  GraphQL    │
-│   (Native)  │ │  (fbthrift) │ │ (fbthrift)  │ │ (fbthrift)  │ │   Gateway   │
-│  Port 8001  │ │  Port 8002  │ │  Port 8003  │ │  Port 8004  │ │  Port 8005  │
-└─────────────┘ └─────────────┘ └─────────────┘ └─────────────┘ └─────────────┘
-         │             │             │             │             │
-         └─────────────┴─────────────┴─────────────┴─────────────┘
-                                    │
-                       ┌──────────────────────────┐
-                       │      PostgreSQL          │
-                       │   (Shared Database)      │
-                       └──────────────────────────┘
-                                    │
-                       ┌──────────────────────────┐
-                       │   React Dashboard        │
-                       │   (Relay + GraphQL)      │
-                       └──────────────────────────┘
+SDRTrunk --> Proxygen Gateway (C++, port 8080)
+                |
+                +--> Go Backend     (port 8001)
+                +--> C++ Backend    (port 8002)
+                +--> Python Backend (port 8003)
+                +--> Rust Backend   (port 8004)
+                          |
+                    PostgreSQL (port 5432/5433)
+                          |
+              GraphQL Gateway (Go, port 8005)
+                          |
+              React Dashboard (port 3000)
 ```
+
+## Quick Start
+
+### Docker Compose (recommended)
+
+```bash
+docker-compose up --build
+```
+
+This starts PostgreSQL, Go/Python/Rust backends, GraphQL gateway, and the React dashboard. Visit `http://localhost:3000` for the dashboard and `http://localhost:8005/playground` for the GraphQL playground.
+
+### Local Development
+
+1. Start PostgreSQL:
+```bash
+podman run -d --name postgres \
+  -e POSTGRES_PASSWORD=password \
+  -e POSTGRES_DB=sdrtrunk \
+  -p 5433:5432 \
+  postgres:15
+```
+
+2. Apply schema:
+```bash
+psql -h localhost -p 5433 -U postgres -d sdrtrunk < schema/database.sql
+```
+
+3. Start a backend (pick one):
+```bash
+# Go
+cd implementations/go && go run cmd/server/main.go
+
+# Python
+cd implementations/python && pip install -r requirements.txt && python -m src.main
+
+# Rust
+cd implementations/rust && cargo run
+
+# GraphQL Gateway
+cd graphql && go run server.go
+```
+
+4. Start the dashboard:
+```bash
+cd dashboard && npm install && npm run dev
+```
+
+## Backend API
+
+All four backends implement the same HTTP API:
+
+### `GET /health`
+Returns server health status and database connectivity.
+
+```json
+{
+  "status": "ok",
+  "database": "connected",
+  "total_calls": 42
+}
+```
+
+### `POST /api/process`
+Process a radio call upload. Accepts JSON with call metadata.
+
+**Required fields:** `apiKey`, `systemId`, `timestamp`
+
+**Optional fields:** `talkgroup`, `frequency`, `source`, `systemLabel`, `talkgroupLabel`, `talkgroupGroup`, `talkgroupTag`, `talkerAlias`, `patches`, `audioPath`, `audioFilename`, `audioContentType`, `audioSize`, `uploadIp`, `testMode`
+
+```json
+{
+  "apiKey": "your-api-key",
+  "systemId": "sys001",
+  "timestamp": 1700000000,
+  "talkgroup": 100,
+  "frequency": 851000000,
+  "systemLabel": "County Fire",
+  "talkgroupLabel": "Dispatch"
+}
+```
+
+Response:
+```json
+{
+  "status": "ok",
+  "message": "Call processed successfully",
+  "callId": "123"
+}
+```
+
+### `GET /stats`
+Returns call statistics from the `system_stats` and `talkgroup_stats` views.
+
+### `GET /api/calls/recent?limit=50&offset=0`
+Returns recent radio calls ordered by ID descending.
+
+## GraphQL API
+
+The GraphQL gateway (port 8005) queries PostgreSQL directly and provides:
+
+- `recentCalls(limit, offset)` - Paginated call list
+- `call(id)` - Single call by ID
+- `statistics` - Aggregate stats with per-system and per-talkgroup breakdowns
+- `systems` - All system info from `system_stats`
+- `talkgroups(systemId)` - Talkgroups for a given system
+- `health` - Gateway health status
+
+Visit `http://localhost:8005/playground` for an interactive query editor.
+
+## Project Structure
+
+```
+.
+├── gateway/                    # Proxygen HTTP gateway (C++)
+├── implementations/
+│   ├── go/                     # Go backend (Ent ORM, port 8001)
+│   ├── cpp/                    # C++ backend (libpq, port 8002)
+│   ├── python/                 # Python backend (FastAPI, port 8003)
+│   └── rust/                   # Rust backend (Axum, port 8004)
+├── graphql/                    # GraphQL gateway (Go, port 8005)
+├── dashboard/                  # React dashboard (port 3000)
+├── schema/
+│   └── database.sql            # PostgreSQL schema with triggers
+├── thrift/
+│   └── radio.thrift            # Shared Thrift IDL
+├── tests/
+│   └── integration/            # Cross-backend integration tests
+├── docker-compose.yml
+└── BUCK                        # Root Buck2 config
+```
+
+## Database
+
+All backends share the same PostgreSQL schema. Key tables:
+
+- `radio_calls` - Main call storage
+- `system_stats` - Per-system aggregates (maintained by DB trigger)
+- `talkgroup_stats` - Per-talkgroup aggregates (maintained by DB trigger)
+- `api_keys` - API key authentication
+
+Statistics are updated automatically by the `update_call_statistics()` trigger on INSERT to `radio_calls`. Backends must not manually update stats tables.
 
 ## Build System
 
-### Buck2 Integration
+The project uses Buck2 as its primary build system:
 
-The project uses Buck2 as the primary build system with incremental adoption:
+```bash
+buck2 build //implementations/go:server
+buck2 build //implementations/cpp:server
+buck2 build //implementations/python:server
+buck2 build //implementations/rust:server
+buck2 build //graphql:server
+```
 
-- Native build tools maintained in parallel initially
-- Buck2 configuration for each language implementation
-- Unified build targets for the entire project
-- Code generation for Thrift and GraphQL schemas
+## Integration Tests
+
+```bash
+./tests/integration/test_all_backends.sh
+```
+
+Tests all backend health endpoints, processes identical calls through each backend, verifies stats consistency, and checks GraphQL gateway reads.
+
+## Ports
+
+| Service           | Port |
+|-------------------|------|
+| Go Backend        | 8001 |
+| C++ Backend       | 8002 |
+| Python Backend    | 8003 |
+| Rust Backend      | 8004 |
+| GraphQL Gateway   | 8005 |
+| React Dashboard   | 3000 |
+| PostgreSQL        | 5432 (Docker) / 5433 (local) |
 
 ## Implementation Details
 
-TBD
+### Go
+Native HTTP server with [Ent](https://entgo.io/) ORM for database operations. Generated entity code in `ent/` directory.
 
-## Testing
+### C++
+Proxygen-based HTTP server with raw `libpq` for PostgreSQL. Uses fbthrift-generated types.
 
-### Unit Tests
+### Python
+[FastAPI](https://fastapi.tiangolo.com/) with `psycopg2` connection pooling. Pydantic models for request validation.
 
-- Go: Standard library testing package
-- C++: Google Test framework
-- Python: pytest framework
-- Rust: Built-in testing framework
+### Rust
+[Axum](https://github.com/tokio-rs/axum) async HTTP server with `deadpool-postgres` connection pooling.
 
-### Integration Tests
+### GraphQL Gateway
+Go server using [`graphql-go/graphql`](https://github.com/graphql-go/graphql) with programmatic schema definition. Queries PostgreSQL directly via `lib/pq`.
 
-- Unified test suite verifying identical behavior across implementations
-- Performance benchmarking between implementations
-- All tests orchestrated through Buck2
-
-### Load Testing
-
-- Tools: Locust or K6
-- Consistent load testing across all implementations
-- Performance metrics comparison
-
-## Project Status
-
-### Current Implementation Tasks
-
-- [ ] Four language implementations (Go, C++, Python, Rust)
-- [ ] Buck2 build configuration for all components
-- [ ] Proxygen HTTP gateway
-- [ ] Shared test suite
-- [ ] GraphQL API
-- [ ] React dashboard with Relay
-- [ ] Buck2 documentation
-
-### Additional Features
-
-- [ ] Prometheus monitoring integration
-- [ ] Docker containerization
-- [ ] CI/CD pipeline with Buck2
-- [ ] Remote execution configuration
-
-## Technical Specifications
-
-### Language-Specific Implementation Details
-
-#### Go Implementation
-
-- Native HTTP server
-- PostgreSQL integration via sqlx
-- GraphQL using Ent framework
-- Buck2 configuration for Go modules
-
-#### C++ Implementation
-
-- fbthrift RPC server
-- PostgreSQL integration via libpq++
-- Connection pooling
-- Audio file handling
-
-#### Python Implementation
-
-- fbthrift with FastAPI
-- SQLAlchemy for database operations
-- Async request handlers
-- Optional audio analysis features
-
-#### Rust Implementation
-
-- fbthrift with Tokio async runtime
-- Trait-based storage abstraction
-- Zero-copy optimizations
-- Memory-safe concurrency patterns
-
-### Frontend Implementation
-
-- React with TypeScript
-- Relay for GraphQL data fetching
-- Real-time updates via subscriptions
-- Buck2 configuration for JavaScript/TypeScript
+### React Dashboard
+Vite + React 18 + TypeScript with Apollo Client polling the GraphQL gateway every 5 seconds.
